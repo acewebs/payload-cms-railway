@@ -16,6 +16,9 @@ const ADVISORY_LOCK_KEY = 8264193025771 // arbitrary, must be stable across depl
 const CONNECT_ATTEMPTS = 30
 const CONNECT_DELAY_MS = 2000
 const LOCK_TIMEOUT_MS = 600000
+// Below the pool's query_timeout in src/payload.config.ts, which only gives up on
+// the client: the statement stays queued on the server after the process exits.
+const MIGRATION_LOCK_TIMEOUT_MS = 5000
 const KEEPALIVE_MS = 30000
 
 const connectionString = process.env.DATABASE_URL
@@ -72,6 +75,13 @@ const runPayloadMigrate = () =>
       env: {
         ...process.env,
         NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --no-deprecation`.trim(),
+        // The previous deployment keeps serving while this runs. A migration that
+        // alters a table it holds a lock on would otherwise wait in the lock queue,
+        // and every query on the table from the live site would queue behind it.
+        // With a server-side lock timeout the migration fails, the container exits,
+        // and the restart retries it. node-postgres reads PGOPTIONS.
+        PGOPTIONS:
+          `${process.env.PGOPTIONS ?? ''} -c lock_timeout=${MIGRATION_LOCK_TIMEOUT_MS}`.trim(),
       },
     })
 
@@ -90,7 +100,7 @@ const runPayloadMigrate = () =>
 /**
  * Payload writes a batch -1 row when it builds a schema by dev push. `payload
  * migrate` then asks for confirmation before running, and that prompt ignores
- * --force-accept-warning (checked in @payloadcms/drizzle 3.88.0). With stdin
+ * --force-accept-warning (checked in @payloadcms/drizzle 3.97.0). With stdin
  * closed it has no answer to read, so it hangs or dies on the unanswered prompt
  * instead of migrating. Refuse up front with a reason: a production database
  * should never have been pushed to.

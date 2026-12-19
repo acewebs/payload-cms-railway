@@ -178,14 +178,19 @@ pnpm migrate          # apply pending migrations
 pnpm migrate:status   # show which migrations have run
 ```
 
-On a deploy the container runs `pnpm migrate:deploy`, which wraps the CLI in
-`scripts/migrate.mjs`. It waits for Postgres to accept connections (on a cold
-deploy the database may still be booting) and takes a Postgres advisory lock
-first, so scaling to several replicas cannot run the same migration twice. It
-also refuses to run against a database whose schema was created by development
-push, because `payload migrate` asks for confirmation in that case and a
-container has no way to answer. Set `RUN_MIGRATIONS=false` on the service if you
-would rather run them yourself.
+On a deploy the container entrypoint runs `scripts/migrate.mjs` (the same as
+`pnpm migrate:deploy`), which wraps the CLI. It waits for Postgres to accept
+connections (on a cold deploy the database may still be booting) and takes a
+Postgres advisory lock first, so scaling to several replicas cannot run the same
+migration twice. It also refuses to run against a database whose schema was
+created by development push, because `payload migrate` asks for confirmation in
+that case and a container has no way to answer.
+
+The previous deployment keeps serving while migrations run, so a migration gets
+5 seconds to acquire each table lock it needs. If the old deployment holds one
+longer, the migration fails and the container restarts and retries it, instead
+of the live site's queries queuing behind it. Set `RUN_MIGRATIONS=false` on the
+service if you would rather run migrations yourself.
 
 ## Media uploads
 
