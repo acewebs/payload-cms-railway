@@ -1,6 +1,6 @@
 services:
   postgres:
-    image: postgres:17-alpine
+    image: postgres:18-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: payload
@@ -8,8 +8,12 @@ services:
       POSTGRES_DB: payload
     ports:
       - '${POSTGRES_PORT:-5432}:5432'
+    # Named for the major version: a newer Postgres cannot open an older one's
+    # data directory, so a major upgrade starts on a fresh volume. From 18 the
+    # image keeps its data in a versioned directory under /var/lib/postgresql,
+    # so the volume mounts there rather than at /var/lib/postgresql/data.
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - pgdata18:/var/lib/postgresql
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U payload']
       interval: 5s
@@ -19,31 +23,36 @@ services:
   # Optional. Only start this if you want to exercise the S3 upload path locally:
   #   docker compose --profile s3 up -d
   # Then uncomment the S3_* block in your .env.
-  minio:
-    image: minio/minio:latest
+  rustfs:
+    image: rustfs/rustfs:latest
     profiles: ['s3']
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: payload
-      MINIO_ROOT_PASSWORD: payloadpayload
+      RUSTFS_ACCESS_KEY: payload
+      RUSTFS_SECRET_KEY: payloadpayload
+      RUSTFS_CONSOLE_ENABLE: 'true'
     ports:
       - '9000:9000'
       - '9001:9001'
     volumes:
-      - miniodata:/data
+      - rustfsdata:/data
 
   createbucket:
-    image: minio/mc:latest
+    image: amazon/aws-cli:latest
     profiles: ['s3']
     depends_on:
-      - minio
+      - rustfs
+    environment:
+      AWS_ACCESS_KEY_ID: payload
+      AWS_SECRET_ACCESS_KEY: payloadpayload
+      AWS_DEFAULT_REGION: us-east-1
     entrypoint: >
       /bin/sh -c "
-      until mc alias set local http://minio:9000 payload payloadpayload; do sleep 1; done;
-      mc mb --ignore-existing local/payload-media;
+      until aws --endpoint-url http://rustfs:9000 s3 ls > /dev/null 2>&1; do sleep 1; done;
+      aws --endpoint-url http://rustfs:9000 s3api head-bucket --bucket payload-media > /dev/null 2>&1
+      || aws --endpoint-url http://rustfs:9000 s3 mb s3://payload-media;
       "
 
 volumes:
-  pgdata:
-  miniodata:
+  pgdata18:
+  rustfsdata:

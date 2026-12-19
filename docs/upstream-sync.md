@@ -33,16 +33,21 @@ diff would otherwise say nothing.
 ## Syncing
 
 ```bash
-scripts/sync-upstream.sh 3.89.0
+scripts/sync-upstream.sh <version>   # the Payload release you are moving to
 git merge upstream
 ```
 
-Resolve the conflicts, run the checks, commit.
+Resolve the conflicts, run the checks, commit. Push `upstream` together with
+`main` (`git push origin main upstream`): it does not track a remote branch, so a
+plain `git push` leaves it behind, and the next sync from another clone would
+start from the old snapshot.
 
 Expect `package.json` to conflict on almost every sync. That is the file doing the
 useful work: it is where you see which versions Payload moved to, against the
-places this fork deliberately differs (`db-postgres` rather than `db-mongodb`,
-`storage-s3` and `pg` added, `next` pinned to a patch of our own choosing).
+places this fork deliberately differs: `db-postgres` rather than `db-mongodb`,
+`storage-s3` and `pg` added, and every other dependency on the newest release its
+peers allow, which is often ahead of the template (Next.js and React within the
+peer ranges of `@payloadcms/next` and `@payloadcms/ui`).
 
 After merging dependency changes:
 
@@ -69,19 +74,27 @@ pnpm payload migrate:create   # only if the upgrade changed the schema
 - **`src/collections/Media.ts`** has a local `staticDir`, and
   **`src/payload.config.ts`** is substantially ours. Expect to resolve these by
   hand rather than taking either side wholesale.
+- **`Dockerfile`** and **`docker-compose.yml`** are this fork's own: a different
+  Node version, pnpm through corepack, Postgres and a local S3 server. Keep our
+  side, and only carry over an upstream change you understand, such as a new
+  Node minimum.
+- **`tsconfig.json`** has no `baseUrl`, because TypeScript 6 rejects it. Keep it
+  out if upstream still has it.
 
 ## If the upstream branch is lost
 
-It is recoverable from `main`, because `main`'s root commit is the snapshot:
+It is recoverable from `main`, because every snapshot merged into `main` is part of
+its history, and its root commit is the first one. Restore the newest:
 
 ```bash
-git branch upstream "$(git rev-list --max-parents=0 main)"
+git branch upstream "$(git log -1 --format=%H --grep='^payload templates/blank v' main)"
 ```
 
-Then sync it forward to whichever release it was on. Do not rebuild it by running
-the sync script from scratch: the tree would be identical but the commit would not
-(a commit hashes its timestamp too), so the new branch would share no history with
-`main` and every merge would come back as one giant unrelated-history conflict.
+Then sync it forward if it was ahead of what `main` has merged. Do not rebuild it
+by running the sync script from scratch: the tree would be identical but the
+commit would not (a commit hashes its timestamp too), so the new branch would
+share no history with `main` and every merge would come back as one giant
+unrelated-history conflict.
 
 If that has already happened, declare the baseline instead of pretending:
 

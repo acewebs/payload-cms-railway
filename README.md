@@ -82,14 +82,23 @@ Payload admin.
 
 ## Local development
 
+Local development uses the same Node and Postgres versions as the deployed app.
+Node comes from `.nvmrc`, and pnpm from `packageManager` in `package.json`
+through corepack, which Node 26 no longer bundles:
+
 ```bash
 git clone https://github.com/acewebs/payload-cms-railway.git
 cd payload-cms-railway
+nvm install                                  # reads .nvmrc
+npm install -g corepack && corepack enable   # once per Node version
 cp .env.example .env
 docker compose up -d postgres
 pnpm install
 pnpm dev
 ```
+
+Without nvm, install the Node version named in `.nvmrc` some other way before
+the corepack step.
 
 The app is on <http://localhost:3000>, the admin panel on
 <http://localhost:3000/admin>.
@@ -101,6 +110,24 @@ The app is on <http://localhost:3000>, the admin panel on
 
 Uploads go to `./media` on disk locally, because no bucket is configured. See
 [Media uploads](#media-uploads) if you want to exercise the production code path.
+
+### Local data from Postgres 17
+
+Checkouts from before December 2026 ran Postgres 17. Postgres 18 cannot open
+that data, so compose starts it on a new, empty volume and leaves the old one
+(`<folder>_pgdata`, see `docker volume ls`) untouched. To carry the data over,
+dump it with a temporary Postgres 17 and load it before the first `pnpm dev`:
+
+```bash
+docker run -d --name pg17 -v <folder>_pgdata:/var/lib/postgresql/data postgres:17-alpine
+sleep 5
+docker exec pg17 pg_dump -U payload payload > pg17.sql
+docker rm -f pg17
+docker compose up -d postgres
+docker compose exec -T postgres psql -U payload payload < pg17.sql
+```
+
+If you do not need it, `docker volume rm <folder>_pgdata` removes it.
 
 ## Creating collections
 
@@ -166,7 +193,7 @@ would rather run them yourself.
 | ----------------- | ----------------------------------------------------------------- |
 | Railway           | Uploads go to the Railway Storage Bucket                          |
 | Local, by default | Uploads go to `./media` on disk                                   |
-| Local, optional   | Uploads go to MinIO, which is the same S3 code path as production |
+| Local, optional   | Uploads go to RustFS, through the same S3 code path as production |
 
 The switch is automatic: the S3 adapter is enabled when `S3_BUCKET`,
 `S3_ACCESS_KEY_ID` and `S3_SECRET_ACCESS_KEY` are all set, and Payload falls back
@@ -188,8 +215,8 @@ To run the S3 path locally:
 docker compose --profile s3 up -d
 ```
 
-then uncomment the `S3_*` block in `.env`. MinIO needs
-`S3_FORCE_PATH_STYLE=true`; Railway buckets do not.
+then uncomment the `S3_*` block in `.env`. RustFS is a local S3-compatible
+server; it needs `S3_FORCE_PATH_STYLE=true`, and Railway buckets do not.
 
 ## Updating Payload
 
@@ -214,15 +241,22 @@ If it produces a migration, commit it with the dependency bump so the two land i
 the same deploy. If it produces nothing, the upgrade needs no schema change.
 
 Read the [Payload release notes](https://github.com/payloadcms/payload/releases)
-before a major version bump. Next.js is pinned to a version Payload supports; do
-not upgrade it independently of Payload.
+before a major version bump. Next.js and React are pinned to versions inside the
+peer ranges of `@payloadcms/next` and `@payloadcms/ui`; check those ranges before
+moving either.
+
+Treat an upgrade as one-way and back up the database before deploying it.
+Rolling back is not always possible: from 3.97.0, Payload rewrites a user's
+stored password hash when they next log in, in a format earlier releases cannot
+read, so going back to an older release locks out everyone who logged in since.
+A migration's `down` does not undo that. 3.97.0 also signs everyone out once.
 
 Payload also changes the template this repository forked from, including the
 generated admin files under `src/app/(payload)/`. Those changes come in through
 the `upstream` branch rather than by hand:
 
 ```bash
-scripts/sync-upstream.sh 3.89.0
+scripts/sync-upstream.sh <version>   # the Payload release you are moving to
 git merge upstream
 ```
 
@@ -260,9 +294,9 @@ ever move the app somewhere else.
 | `S3_BUCKET`              | production | Bucket name. Enables S3 storage when set with the two keys below |
 | `S3_ACCESS_KEY_ID`       | production |                                                                  |
 | `S3_SECRET_ACCESS_KEY`   | production |                                                                  |
-| `S3_ENDPOINT`            | production | `https://storage.railway.app` for Railway buckets                |
+| `S3_ENDPOINT`            | production | Railway sets it from the bucket (`https://t3.storageapi.dev`)    |
 | `S3_REGION`              | no         | Defaults to `auto`                                               |
-| `S3_FORCE_PATH_STYLE`    | no         | `true` only for MinIO and older buckets                          |
+| `S3_FORCE_PATH_STYLE`    | no         | `true` only for RustFS and older buckets                         |
 | `NEXT_PUBLIC_SERVER_URL` | no         | Leave unset unless you need Payload to emit absolute URLs        |
 | `RUN_MIGRATIONS`         | no         | Set to `false` to skip migrations at container start             |
 | `PORT`                   | no         | Set by Railway                                                   |

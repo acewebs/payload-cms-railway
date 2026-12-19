@@ -4,7 +4,7 @@
 # at a given release, so that upstream changes can be merged into this fork with
 # a real three-way diff. See docs/upstream-sync.md.
 #
-# Usage: scripts/sync-upstream.sh 3.89.0
+# Usage: scripts/sync-upstream.sh <payload version you are moving to>
 
 set -euo pipefail
 
@@ -15,7 +15,7 @@ BRANCH="upstream"
 VERSION="${1:-}"
 
 if [ -z "$VERSION" ]; then
-  echo "usage: $0 <payload version>   e.g. $0 3.89.0" >&2
+  echo "usage: $0 <payload version you are moving to, as X.Y.Z>" >&2
   exit 1
 fi
 

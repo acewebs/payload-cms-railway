@@ -1,18 +1,27 @@
 # syntax=docker/dockerfile:1
 
-FROM node:24-alpine AS base
+FROM node:26-alpine AS base
 RUN apk add --no-cache libc6-compat
-RUN corepack enable
 WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 
+# ---- pnpm, for the stages that install or build ----
+# Node 25 and later no longer bundle corepack. Corepack takes the pnpm version
+# from package.json's packageManager field and downloads it on the first pnpm
+# call, so that call happens here once instead of in each stage below. The
+# runtime image starts from base and needs neither.
+FROM base AS pnpm
+RUN npm install -g corepack@0.37.0 && corepack enable
+COPY package.json ./
+RUN pnpm --version
+
 # ---- Install every dependency, including the ones only the build needs ----
-FROM base AS deps
+FROM pnpm AS deps
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 RUN pnpm install --frozen-lockfile
 
 # ---- Build the Next.js + Payload application ----
-FROM base AS builder
+FROM pnpm AS builder
 ENV NODE_ENV=production
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
@@ -22,7 +31,7 @@ RUN pnpm build
 RUN rm -rf .next/cache
 
 # ---- Resolve the runtime dependency tree on its own ----
-FROM base AS prod-deps
+FROM pnpm AS prod-deps
 ENV NODE_ENV=production
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 RUN pnpm install --frozen-lockfile --prod

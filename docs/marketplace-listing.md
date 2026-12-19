@@ -62,6 +62,12 @@ Commit the generated migration with your schema changes. It will be applied auto
 
 Local development uses PostgreSQL in Docker and stores uploads locally, so Railway Bucket credentials are not required on your development machine.
 
+#### Updating an existing deployment
+
+A deployment keeps running the commit it was created from. Updates to this template do not reach it on their own, and **Redeploy** runs that same commit again. To take an update, open the Payload CMS service and choose **Deploy Latest Commit**. Pending migrations run before the new version starts.
+
+Deployments created before 19 December 2026 run Payload 3.88.0. Updating moves them to 3.97.0, which carries Payload's security fixes. Back up the Postgres database first: after the update, logging in rewrites each user's stored password hash in a format 3.88 cannot read, so the update cannot be rolled back. Everyone is signed out once.
+
 ## Why Deploy Payload CMS 3 Production Ready on Railway?
 
 Railway is a singular platform to deploy your infrastructure stack. Railway will host your infrastructure so you don't have to deal with configuration, while allowing you to vertically and horizontally scale it.
